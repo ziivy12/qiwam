@@ -412,3 +412,7 @@ input[type=number] { -moz-appearance: textfield; }
   .nav-in { padding: 0; flex-direction: column; }
   .app { padding-bottom: 40px; }
 }
+
+/* ===== v4: مسافة بين البطاقات على الجوال (كانت ملتصقة) ===== */
+.grid2, .grid2 > .col { display: flex; flex-direction: column; gap: 16px; }
+@media (min-width: 980px) { .grid2 { display: grid; } }
