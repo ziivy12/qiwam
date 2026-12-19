@@ -419,7 +419,7 @@ function foodSheet(it) {
     $("#fadd", sh).onclick = () => { addFood(it, q, m); close(); toast(`انضاف ${it.n} إلى ${mealName(m)}`); };
   });
 }
-function customSheet() {
+function customSheet(code) {
   sheet(`<h3>صنف خاص</h3><p class="muted">اكتب القيم من ملصق المنتج لحصة واحدة.</p>
     <div style="display:flex;flex-direction:column;gap:10px">
     <div class="field"><label for="cn">الاسم</label><input class="in" id="cn" autofocus></div>
@@ -431,6 +431,12 @@ function customSheet() {
       if (!n || !(k >= 0)) return toast("اكتب الاسم والسعرات");
       const c = { id: "u" + uid(), n, por: $("#cp", sh).value.trim() || "حصة", k, p: +$("#cpp", sh).value || 0, c: +$("#cc", sh).value || 0, f: +$("#cf", sh).value || 0 };
       S.custom.unshift(c); addFood(c, 1, aiMeal); close(); route(); toast("انحفظ الصنف وانضاف");
+      if (typeof code === "string" && /^\d{6,14}$/.test(code)) {
+        // نحفظه بالباركود لكل الأجهزة. القيم المكتوبة لحصة واحدة؛ إذا الحصة فيها غرامات نحوّلها لكل 100
+        const g = +((c.por.match(/(\d+(?:\.\d+)?)\s*(?:غ|g|مل|ml)/i) || [])[1] || 0), x = g ? 100 / g : 1;
+        const pr = { code, name: c.n, brand: "", qty: "", serving: g || null, servingText: c.por, liquid: /مل|ml/i.test(c.por), k: c.k * x, p: c.p * x, c: c.c * x, f: c.f * x, sugar: null, fiber: null, satfat: null, sodium: null, src: "user" };
+        if (g) { S.barcodes ||= {}; S.barcodes[code] = pr; save(); shareProduct(pr, "user"); }
+      }
     };
   });
 }
@@ -566,15 +572,36 @@ function fromOFF(p, code) {
     k: kcal, p: g("proteins") || 0, c: g("carbohydrates") || 0, f: g("fat") || 0, sugar: g("sugars"), fiber: g("fiber"), satfat: g("saturated-fat"), sodium: g("sodium") != null ? g("sodium") * 1000 : g("salt") != null ? g("salt") * 400 : null,
     nutri: p.nutriscore_grade && /^[a-e]$/.test(p.nutriscore_grade) ? p.nutriscore_grade : "", nova: p.nova_group || null, liquid, src: "off" };
 }
+const fromShared = (x, code) => ({ code, name: String(x.name).replace(/[«»"]/g, "").trim(), brand: x.brand || "", qty: x.qty || "", serving: x.serving ? +x.serving : null, servingText: x.serving_text || "", img: "",
+  k: x.n.k, p: x.n.p || 0, c: x.n.c || 0, f: x.n.f || 0, sugar: x.n.sugar, fiber: x.n.fiber, satfat: x.n.satfat, sodium: x.n.sodium, liquid: !!x.liquid, src: x.source === "web" ? "web" : "shared", estimate: x.source === "web" && x.estimate !== false });
+function shareProduct(pr, source) {
+  callAI({ op: "product_put", code: pr.code, product: { name: pr.name, brand: pr.brand, qty: pr.qty, serving: pr.serving, serving_text: pr.servingText, liquid: pr.liquid, source,
+    n: { k: pr.k, p: pr.p, c: pr.c, f: pr.f, sugar: pr.sugar, fiber: pr.fiber, satfat: pr.satfat, sodium: pr.sodium } } }).catch(() => {});
+}
 async function lookupBarcode(code) {
   S.barcodes ||= {};
-  if (S.barcodes[code]) return productSheet(S.barcodes[code]);
-  const close = sheet(`<div style="text-align:center;padding:24px 0"><span class="spin" style="width:34px;height:34px;display:inline-block;color:var(--moss)"></span><p class="muted">ندوّر على المنتج <span class="num" style="direction:ltr;display:inline-block">${esc(code)}</span>…</p></div>`);
+  if (S.barcodes[code] && !S.barcodes[code].estimate) return productSheet(S.barcodes[code]);
+  const close = sheet(`<div style="text-align:center;padding:24px 0"><span class="spin" style="width:34px;height:34px;display:inline-block;color:var(--moss)"></span><p class="muted" id="lkMsg">ندوّر على المنتج <span class="num" style="direction:ltr;display:inline-block">${esc(code)}</span>…</p></div>`);
+  const msg = (t) => { const m = $("#lkMsg"); if (m) m.textContent = t; };
   let prod = null;
-  try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`, { signal: AbortSignal.timeout?.(12000) });
-    const j = await r.json(); if (j.status === 1 && j.product) prod = fromOFF(j.product, code);
+  // 1) قاعدة قِوام المشتركة (منتجات عُمان والخليج اللي سجّلها المستخدمين)
+  try { const r = await callAI({ op: "product_get", code }); if (r.product?.n?.k != null) prod = fromShared(r.product, code); } catch (e) {}
+  // 2) Open Food Facts
+  if (!prod || prod.estimate) try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`, { signal: AbortSignal.timeout?.(10000) });
+    const j = await r.json();
+    if (j.status === 1 && j.product) { const o = fromOFF(j.product, code); if (o) {
+      const ar = /[\u0600-\u06FF]/;
+      if (prod && !ar.test(o.name) && ar.test(prod.name)) { o.name = prod.name; o.brand ||= prod.brand; o.qty ||= prod.qty; } // الاسم العربي من قاعدتنا والقيم الحقيقية من OFF
+      if (!ar.test(o.name)) callAI({ op: "product_get", code }).catch(() => {});
+      prod = o;
+    } }
   } catch (e) {}
+  // 3) البحث في مواقع الباركود والمتاجر الخليجية بالذكاء الاصطناعي
+  if (!prod) {
+    msg("ما لقيناه في القواعد، ندوّر في مواقع الباركود والمتاجر الخليجية…");
+    try { const r = await callAI({ op: "barcode_web", code }); if (r.found && r.product) prod = { ...fromShared({ ...r.product, source: "web" }, code), estimate: r.product.estimate, url: r.product.url }; } catch (e) {}
+  }
   close();
   setTimeout(() => (prod ? (S.barcodes[code] = prod, save(), productSheet(prod)) : notFoundSheet(code)), 330);
 }
@@ -582,7 +609,7 @@ function notFoundSheet(code) {
   sheet(`<h3>ما لقينا هذا المنتج</h3><p class="muted">الباركود <span class="num" style="direction:ltr;display:inline-block">${esc(code)}</span> مو موجود في قاعدة المنتجات. صوّر جدول القيم الغذائية على العلبة والذكاء الاصطناعي يقراه، ونحفظه لك عشان المرة الجاية يطلع على طول.</p>
     <label class="btn warm wide" style="margin-top:6px">${I.cam} صوّر ملصق القيم الغذائية<input type="file" id="lbF" accept="image/*" capture="environment" hidden></label>
     <button class="btn line wide" id="lbM" style="margin-top:10px">أكتب القيم بنفسي</button>`, (sh, close) => {
-    $("#lbM", sh).onclick = () => { close(); setTimeout(customSheet, 330); };
+    $("#lbM", sh).onclick = () => { close(); setTimeout(() => customSheet(code), 330); };
     $("#lbF", sh).onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
       const lb = $("label.btn", sh); lb.innerHTML = `<span class="spin"></span> نقرأ الملصق…`;
@@ -593,7 +620,7 @@ function notFoundSheet(code) {
         const per = r.basis === "serving" && r.serving_g ? 100 / r.serving_g : 1;
         const prod = { code, name: r.name_ar || "منتج", brand: r.brand, qty: "", serving: r.serving_g || null, servingText: r.serving_text, img: im.url.length < 200000 ? im.url : "",
           k: r.kcal * per, p: r.p * per, c: r.c * per, f: r.f * per, sugar: r.sugar * per, fiber: r.fiber * per, satfat: r.satfat * per, sodium: r.sodium_mg * per, liquid: r.liquid, src: "label" };
-        S.barcodes ||= {}; S.barcodes[code] = prod; save(); close(); setTimeout(() => productSheet(prod), 330);
+        S.barcodes ||= {}; S.barcodes[code] = prod; save(); shareProduct(prod, "label"); close(); setTimeout(() => productSheet(prod), 330);
       } catch (er) { lb.innerHTML = `${I.cam} صوّر ملصق القيم الغذائية<input type="file" id="lbF" accept="image/*" capture="environment" hidden>`; toast(er.message === "nolabel" ? "ما قدرنا نقرأ الملصق. صوّره قريب وواضح" : aiErr(er)); close(); setTimeout(() => notFoundSheet(code), 330); }
     };
   });
@@ -613,11 +640,12 @@ function productSheet(pr) {
     $(".mtable", sh).innerHTML = [["سعرات", pr.k], ["بروتين", pr.p], ["كارب", pr.c], ["دهون", pr.f]].map(([n, v], i) => `<div><b class="num">${fmt(v * x, i ? 1 : 0)}</b><span>${n}${i ? " غ" : ""}</span></div>`).join("");
   };
   sheet(`<div class="prod-h">${pr.img ? `<img src="${esc(pr.img)}" alt="" onerror="this.remove()">` : `<span class="prod-ph">${I.barcode}</span>`}<div><h3>${esc(pr.name)}</h3><div class="muted small">${esc([pr.brand, pr.qty].filter(Boolean).join(" · "))}</div>
-      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${pr.nutri ? `<span class="ns ns-${pr.nutri}">Nutri-Score ${pr.nutri.toUpperCase()}</span>` : ""}${pr.src === "label" ? `<span class="chip" style="padding:3px 10px;font-size:12px">من الملصق</span>` : ""}</div></div></div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${pr.nutri ? `<span class="ns ns-${pr.nutri}">Nutri-Score ${pr.nutri.toUpperCase()}</span>` : ""}${pr.src === "label" ? `<span class="chip" style="padding:3px 10px;font-size:12px">من الملصق</span>` : ""}${pr.src === "shared" ? `<span class="chip" style="padding:3px 10px;font-size:12px">من قاعدة قِوام</span>` : ""}${pr.src === "web" ? `<span class="chip" style="padding:3px 10px;font-size:12px">من الإنترنت</span>` : ""}</div></div></div>
     <table class="ntab"><tr><th></th><th>لكل 100${u}</th></tr>
       ${[["السعرات", pr.k, ""], ["البروتين", pr.p, "غ"], ["الكربوهيدرات", pr.c, "غ"], ["منها سكر", pr.sugar, "غ"], ["الألياف", pr.fiber, "غ"], ["الدهون", pr.f, "غ"], ["منها مشبعة", pr.satfat, "غ"], ["الصوديوم", pr.sodium, "ملغ"]].filter((r) => r[1] != null).map(([n, v, un]) => `<tr><td>${n}</td><td class="num">${fmt(v, v < 10 ? 1 : 0)} ${un}</td></tr>`).join("")}</table>
+    ${pr.estimate ? `<div class="estnote">${I.spark.replace("<svg", '<svg style="width:16px;height:16px;vertical-align:-3px"')} عرفنا المنتج من الإنترنت، بس القيم الغذائية <b>تقديرية</b> لنوع المنتج. للدقة <label class="link" style="cursor:pointer">صوّر الملصق<input type="file" id="impF" accept="image/*" capture="environment" hidden></label> وبنحفظه للكل.</div>` : ""}
     ${warn.length || good ? `<div class="pwarn">${warn.map((w) => `<span>${esc(w)}</span>`).join("")}${good ? `<span class="good">${good}</span>` : ""}</div>` : ""}
-    ${pr.serving ? `<div class="seg" style="margin-top:14px"><button data-md="srv" class="${mode === "srv" ? "on" : ""}">بالحصة${pr.servingText ? ` (${esc(pr.servingText).slice(0, 18)})` : ""}</button><button data-md="g" class="${mode === "g" ? "on" : ""}">بال${pr.liquid ? "مل" : "غرام"}</button></div>` : ""}
+    ${pr.serving ? `<div class="seg" style="margin-top:14px"><button data-md="srv" class="${mode === "srv" ? "on" : ""}">بالحصة (${fmt(pr.serving)}${u})</button><button data-md="g" class="${mode === "g" ? "on" : ""}">بال${pr.liquid ? "مل" : "غرام"}</button></div>` : ""}
     <div class="stepper"><button data-s="-1" aria-label="أقل">−</button><div class="v num"></div><button data-s="1" aria-label="أكثر">+</button></div>
     <div class="mtable"></div>
     <div class="seg" style="margin-bottom:14px">${MEALS.map(([k, n]) => `<button data-m="${k}" class="${k === aiMeal ? "on" : ""}">${n}</button>`).join("")}</div>
@@ -633,6 +661,13 @@ function productSheet(pr) {
       close(); toast(`انضاف ${pr.name} إلى ${mealName(m)}`); if (location.hash.includes("today")) route();
     };
     $("#pscan", sh).onclick = () => { close(); setTimeout(openScanner, 330); };
+    $("#impF", sh)?.addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return; toast("نقرأ الملصق…");
+      try { const im = await shrink(f, 1400); const r = await callAI({ op: "label", images: [{ mime: im.mime, data: im.data }] }); if (!r.ok || !r.kcal) throw new Error("nolabel");
+        const per = r.basis === "serving" && r.serving_g ? 100 / r.serving_g : 1;
+        const np = { ...pr, k: r.kcal * per, p: r.p * per, c: r.c * per, f: r.f * per, sugar: r.sugar * per, fiber: r.fiber * per, satfat: r.satfat * per, sodium: r.sodium_mg * per, serving: r.serving_g || pr.serving, servingText: r.serving_text || pr.servingText, src: "label", estimate: false };
+        S.barcodes[pr.code] = np; save(); shareProduct(np, "label"); close(); setTimeout(() => productSheet(np), 330); toast("تحدّثت القيم من الملصق ✓");
+      } catch (er) { toast(er.message === "nolabel" ? "ما قدرنا نقرأ الملصق. صوّره قريب وواضح" : aiErr(er)); } });
   });
 }
 

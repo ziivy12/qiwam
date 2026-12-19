@@ -468,3 +468,5 @@ input[type=number] { -moz-appearance: textfield; }
 .ns-a { background: #038141; } .ns-b { background: #85bb2f; } .ns-c { background: #e6a800; } .ns-d { background: #ee8100; } .ns-e { background: #e63e11; }
 
 .sc-dim { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+
+.estnote { margin-top: 10px; background: var(--saffron-t); color: var(--ink); border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
