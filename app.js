@@ -224,6 +224,7 @@ function vToday(v) {
       <p class="sub small">${DAYS[now.getDay()]}، ${dateAr(now)}</p>
       <h1 class="h1">${greet()}${p.name ? "، " + esc(p.name) : ""}</h1>
     </div>
+    ${installCard()}
     <div class="grid2"><div class="col">
     <section class="card scale-card" aria-labelledby="scH">
       <div class="card-h"><h2 id="scH">ميزانك</h2><button class="link" id="logW">سجّل وزن اليوم</button></div>
@@ -235,7 +236,7 @@ function vToday(v) {
       </div>
     </section>
     <section class="card" aria-labelledby="bH">
-      <div class="card-h"><h2 id="bH">سعرات اليوم</h2><span class="side num">الخطة ${fmt(P.kcal)}</span></div>
+      <div class="card-h"><h2 id="bH">سعرات اليوم</h2></div>
       <div class="budget">
         <div><div class="big num ${left < 0 ? "over" : ""}">${fmt(Math.abs(left))}</div><div class="lbl">${left < 0 ? "سعرة فوق الخطة" : "سعرة باقية لك"}</div></div>
         <div class="eq num">الخطة <b>${fmt(P.kcal)}</b><br>− الأكل <b>${fmt(t.k)}</b><br>+ الحركة <b>${fmt(Math.round(t.ex * 0.5))}</b></div>
@@ -277,6 +278,7 @@ function vToday(v) {
   $$("[data-add]", v).forEach((b) => (b.onclick = () => { location.hash = "#/food"; pendingMeal = b.dataset.add; }));
   $$("[data-del]", v).forEach((b) => (b.onclick = () => { const dd = day(); dd.food = dd.food.filter((f) => f.id !== b.dataset.del); save(); route(); }));
   $$("[data-gl]", v).forEach((b) => (b.onclick = () => { const i = +b.dataset.gl, dd = day(); dd.water = dd.water === i + 1 ? i : i + 1; save(); $$("[data-gl]", v).forEach((g, j) => g.classList.toggle("on", j < dd.water)); $("#wH").nextElementSibling.textContent = `${fmt((dd.water * S.settings.glass) / 1000, 2)} من ${fmt((P.glasses * S.settings.glass) / 1000, 2)} لتر`; if (dd.water === P.glasses) toast("كمّلت ماء اليوم 💧"); }));
+  bindInstall(v);
   $("#logW").onclick = weightSheet;
   $("#stepsOk").onclick = () => { day().steps = clamp(+$("#steps").value || 0, 0, 100000); save(); route(); toast("تم حفظ الخطوات"); };
   $("#goTrain")?.addEventListener("click", () => startPlayer(sess));
@@ -751,6 +753,7 @@ function vMe(v) {
       <div class="between" style="margin-top:14px"><div><b>حجم كوب الماء</b></div><div class="seg" style="width:180px">${[200, 250, 330].map((g) => `<button data-g="${g}" class="${S.settings.glass === g ? "on" : ""}">${g} مل</button>`).join("")}</div></div>
       <div class="field" style="margin-top:14px"><label for="dis">أكل ما تحبه أو عندك حساسية منه (للاقتراحات)</label><input class="in" id="dis" value="${esc(p.dislikes || "")}" placeholder="مثلاً: سمك، حليب"></div>
     </section></div><div class="col">
+    ${isStandalone() ? "" : `<section class="card"><div class="between"><div><b>ثبّته كتطبيق</b><div class="muted small">أيقونة على شاشتك ويفتح بملء الشاشة</div></div><button class="btn warm" id="instMe">أضفه</button></div></section>`}
     <section class="card"><div class="card-h"><h2>بياناتك محفوظة عندك</h2></div>
       <p class="muted small" style="margin-top:-6px">كل شيء محفوظ في جهازك فقط، ما في حساب ولا سيرفر. خذ نسخة احتياطية إذا بتغيّر الجوال.</p>
       <div class="row"><button class="btn ghost grow" id="exp">تنزيل نسخة</button><label class="btn line grow">استرجاع<input type="file" id="imp" accept="application/json" hidden></label></div>
@@ -759,6 +762,7 @@ function vMe(v) {
     <section class="card flat"><b>عن قِوام</b><p class="muted small" style="margin:6px 0 0">صُمّم ليساعدك تنزل وزنك بطريقة صحية ومستمرة: أكل تحبه بكميات محسوبة، تمارين تقدر عليها، ومتابعة صادقة للاتجاه. الأرقام تقديرية، والذكاء الاصطناعي يخمّن من الوصف أو الصورة، فراجع الكميات قبل الإضافة.</p></section>
     </div></div>`;
   $("#redo").onclick = () => onboarding(true);
+  $("#instMe", v)?.addEventListener("click", installNow);
   $("#koS").onclick = () => { const k = +$("#ko").value; p.kcalOverride = k >= 1000 && k <= 5000 ? k : null; save(); route(); toast(p.kcalOverride ? "تم تحديد السعرات يدوياً" : "رجعنا للحساب التلقائي"); };
   $$("[data-t]", v).forEach((b) => (b.onclick = () => { S.settings.theme = b.dataset.t; save(); applyTheme(); route(); }));
   $$("[data-fs]", v).forEach((b) => (b.onclick = () => { const h = +b.dataset.fs; S.settings.fast = h > 0; if (h) S.settings.fastH = h; else S.fastStart = null; save(); route(); }));
@@ -769,6 +773,35 @@ function vMe(v) {
   $("#imp").onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.profile) throw 0; S = Object.assign(DEF(), j); save(); applyTheme(); route(); toast("تم استرجاع بياناتك"); } catch (er) { toast("الملف غير صالح"); } };
   $("#rst").onclick = () => { if (confirm("أكيد؟ بينمسح كل شيء: الخطة، الأكل، الأوزان. ما يمدي نرجعها.")) { localStorage.removeItem(KEY); S = DEF(); location.hash = ""; route(); } };
 }
+
+// ===== التثبيت كتطبيق =====
+let deferredPrompt = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; if (/today/.test(location.hash) || !location.hash) route(); });
+addEventListener("appinstalled", () => { S.settings.installed = true; save(); toast("انضاف قِوام لشاشتك 🎉"); route(); });
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const SHARE_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 11v9h14v-9"/></svg>';
+function installCard() {
+  if (isStandalone() || S.settings.installHide || S.settings.installed) return "";
+  return `<section class="card install"><img class="ic" src="icons/icon-192.png" alt=""><div class="grow"><b>ثبّت قِوام على شاشتك</b><span>يفتح مثل التطبيق، بملء الشاشة وبدون المتصفح</span>
+    <div style="margin-top:8px"><button class="btn warm" id="instGo" style="min-height:40px;padding:0 16px">أضفه للشاشة الرئيسية</button></div></div>
+    <button class="x2" id="instX" aria-label="إخفاء">${I.x}</button></section>`;
+}
+function bindInstall(v) {
+  $("#instX", v)?.addEventListener("click", () => { S.settings.installHide = true; save(); route(); });
+  $("#instGo", v)?.addEventListener("click", installNow);
+}
+async function installNow() {
+  if (deferredPrompt) { deferredPrompt.prompt(); const r = await deferredPrompt.userChoice.catch(() => ({})); deferredPrompt = null; if (r.outcome === "accepted") { S.settings.installed = true; save(); route(); } return; }
+  const ios = isIOS();
+  sheet(`<h3>أضف قِوام للشاشة الرئيسية</h3><p class="muted">${ios ? "من متصفح Safari:" : "من متصفح Chrome:"}</p>
+    <div class="steps-ios">${ios
+      ? `<div><i>1</i><span>اضغط زر المشاركة ${SHARE_IC} تحت الشاشة (أو فوق في الآيباد)</span></div><div><i>2</i><span>انزل واختر «إضافة إلى الشاشة الرئيسية»</span></div><div><i>3</i><span>اضغط «إضافة» فوق، وبتلقى أيقونة قِوام مع تطبيقاتك</span></div>`
+      : `<div><i>1</i><span>اضغط القائمة ⋮ فوق يمين المتصفح</span></div><div><i>2</i><span>اختر «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق»</span></div><div><i>3</i><span>اضغط «تثبيت»، وبتلقى أيقونة قِوام مع تطبيقاتك</span></div>`}</div>
+    ${ios ? `<p class="muted small">إذا فتحت الموقع من داخل واتساب أو إنستغرام، افتحه أولاً في Safari.</p>` : ""}
+    <button class="btn wide" id="instOk">تمام</button>`, (sh, close) => { $("#instOk", sh).onclick = close; });
+}
+addEventListener("scroll", () => $(".top")?.classList.toggle("scrolled", scrollY > 8), { passive: true });
 
 // ===== البداية (Onboarding) =====
 function onboarding(edit) {

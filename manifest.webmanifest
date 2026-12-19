@@ -1,11 +1,13 @@
 {
   "name": "قِوام — مدرّبك للدايت والرياضة",
   "short_name": "قِوام",
+  "id": "/qiwam/",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./#/today",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#eef1ea",
   "theme_color": "#15231c",
   "icons": [
