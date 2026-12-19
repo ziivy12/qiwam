@@ -56,6 +56,8 @@ const I = {
   watch: ic('<rect x="6" y="6" width="12" height="12" rx="3.5"/><path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3M12 9.5V12l1.5 1.5"/>'),
   heart: ic('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
   bed: ic('<path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.8"/>'),
+  barcode: ic('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/>'),
+  torch: ic('<path d="M8 3h8l-1 6H9zM9 9l1 12h4l1-12"/><path d="M12 13v2"/>'),
   gear: ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>'),
 };
 
@@ -352,6 +354,7 @@ function vFood(v) {
         <label class="btn ghost" style="flex:0 0 auto">${I.cam}<span>صورة</span><input type="file" id="aiFile" accept="image/*" capture="environment" hidden></label>
         <button class="btn warm grow" id="aiGo">${I.spark} احسب السعرات</button>
       </div>
+      <button class="btn ghost wide" id="bcGo" style="margin-top:10px">${I.barcode} امسح باركود منتج</button>
       <div id="aiOut">${aiRes ? aiResHTML() : ""}</div>
     </section>
     <section class="card" aria-labelledby="sgH">
@@ -373,6 +376,7 @@ function vFood(v) {
     e.target.value = "";
   };
   $("#aiGo").onclick = runMealAI;
+  $("#bcGo").onclick = openScanner;
   $("#sgGo").onclick = runSuggest;
   bindAiRes();
   const fq = $("#fq");
@@ -477,6 +481,159 @@ async function runSuggest() {
     $("#sgAdd").onclick = () => { for (const x of r.items) addFood({ n: x.name_ar, por: x.portion_ar, k: x.kcal, p: x.p, c: x.c, f: x.f }, 1, aiMeal); toast("انضافت الوجبة"); location.hash = "#/today"; };
   } catch (e) { toast(aiErr(e)); }
   b.disabled = false; b.innerHTML = `${I.spark} اقترح`;
+}
+
+// ===== ماسح الباركود (BarcodeDetector الأصلي أو ZXing المحفوظ داخل الموقع) + Open Food Facts =====
+let bcDetector = null;
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.append(s); }); }
+async function getDetector() {
+  if (bcDetector) return bcDetector;
+  const F = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"];
+  try { if ("BarcodeDetector" in window) { const sup = await BarcodeDetector.getSupportedFormats(); if (sup.includes("ean_13")) return (bcDetector = new BarcodeDetector({ formats: F.filter((f) => sup.includes(f)) })); } } catch (e) {}
+  if (!window.BarcodeDetectionAPI) await loadScript("vendor/barcode-ponyfill.js");
+  const A = window.BarcodeDetectionAPI;
+  A.setZXingModuleOverrides({ locateFile: (path, prefix) => (path.endsWith(".wasm") ? new URL("vendor/zxing_reader.wasm", location.href).href : prefix + path) });
+  return (bcDetector = new A.BarcodeDetector({ formats: F }));
+}
+const beepOk = () => { beep(1320, 90, 0.2); setTimeout(() => beep(1760, 120, 0.2), 110); try { navigator.vibrate?.(60); } catch (e) {} };
+async function openScanner() {
+  const L = document.createElement("div"); L.className = "scanner"; L.setAttribute("role", "dialog"); L.setAttribute("aria-label", "ماسح الباركود");
+  L.innerHTML = `<video playsinline muted autoplay></video>
+    <div class="sc-top"><button class="iconbtn" id="scX" aria-label="إغلاق">${I.x}</button><span>امسح الباركود</span><button class="iconbtn hide" id="scT" aria-label="الفلاش">${I.torch}</button></div>
+    <svg class="sc-dim" aria-hidden="true"><path fill="rgba(0,0,0,.5)" fill-rule="evenodd"/></svg>
+    <div class="sc-frame"><i></i></div>
+    <p class="sc-msg" id="scMsg">وجّه الكاميرا على الباركود وقرّبها شوي</p>
+    <div class="sc-bot"><label class="btn ghost">${I.cam} صوّر الباركود<input type="file" id="scF" accept="image/*" capture="environment" hidden></label><button class="btn ghost" id="scN">اكتب الرقم</button></div>`;
+  document.body.append(L); document.body.style.overflow = "hidden";
+  const dim = () => { const W = innerWidth, H = innerHeight, r = $(".sc-frame", L).getBoundingClientRect(), k = 22;
+    $(".sc-dim", L).setAttribute("viewBox", `0 0 ${W} ${H}`);
+    $(".sc-dim path", L).setAttribute("d", `M0 0H${W}V${H}H0Z M${r.left + k} ${r.top}H${r.right - k}Q${r.right} ${r.top} ${r.right} ${r.top + k}V${r.bottom - k}Q${r.right} ${r.bottom} ${r.right - k} ${r.bottom}H${r.left + k}Q${r.left} ${r.bottom} ${r.left} ${r.bottom - k}V${r.top + k}Q${r.left} ${r.top} ${r.left + k} ${r.top}Z`); };
+  dim(); addEventListener("resize", dim);
+  const video = $("video", L); let stream = null, alive = true, track = null, torch = false;
+  const close = () => { alive = false; removeEventListener("resize", dim); stream?.getTracks().forEach((t) => t.stop()); L.remove(); document.body.style.overflow = ""; removeEventListener("hashchange", close); };
+  addEventListener("hashchange", close);
+  const found = (code) => { if (!alive) return; beepOk(); close(); lookupBarcode(code); };
+  $("#scX", L).onclick = close;
+  $("#scN", L).onclick = () => { close(); manualBarcode(); };
+  $("#scF", L).onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $("#scMsg", L).textContent = "نقرأ الصورة…";
+    try { const det = await getDetector(); const bmp = await createImageBitmap(f); const r = await det.detect(bmp); if (r[0]) return found(r[0].rawValue); } catch (er) {}
+    $("#scMsg", L).textContent = "ما قدرنا نقرأ الباركود من الصورة. قرّب أكثر وخل الإضاءة واضحة";
+  };
+  try {
+    const det = getDetector(); // نبدأ تحميل القارئ مع الكاميرا بنفس الوقت
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (!alive) return stream.getTracks().forEach((t) => t.stop());
+    video.srcObject = stream; await video.play().catch(() => {});
+    track = stream.getVideoTracks()[0];
+    try { if (track.getCapabilities?.().torch) { const tb = $("#scT", L); tb.classList.remove("hide"); tb.onclick = () => { torch = !torch; track.applyConstraints({ advanced: [{ torch }] }).catch(() => {}); tb.classList.toggle("on", torch); }; } } catch (e) {}
+    const D = await det;
+    const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    let misses = 0;
+    const loop = async () => {
+      if (!alive) return;
+      if (video.readyState >= 2 && video.videoWidth) {
+        // نقص منطقة الإطار في النص فقط: أسرع وأدق
+        const vw = video.videoWidth, vh = video.videoHeight, w = Math.round(vw * 0.86), h = Math.round(Math.min(vh * 0.5, w * 0.62));
+        cv.width = w; cv.height = h; cx.drawImage(video, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, w, h);
+        try { const r = await D.detect(cv); const hit = r.find((x) => /^\d{8,14}$/.test(x.rawValue)) || r[0]; if (hit) return found(hit.rawValue); } catch (e) {}
+        if (++misses === 40) $("#scMsg", L).textContent = "ما زال يدوّر… جرّب تبعد الجوال شوي أو شغّل الفلاش";
+      }
+      setTimeout(loop, 120);
+    };
+    loop();
+  } catch (e) {
+    $("#scMsg", L).innerHTML = "ما قدرنا نفتح الكاميرا. اسمح للموقع باستخدام الكاميرا من إعدادات المتصفح، أو استخدم «صوّر الباركود» تحت.";
+  }
+}
+function manualBarcode() {
+  sheet(`<h3>اكتب رقم الباركود</h3><p class="muted">الأرقام اللي تحت الخطوط (عادة 13 رقم).</p>
+    <input class="in num" id="bcIn" inputmode="numeric" pattern="[0-9]*" autofocus placeholder="مثلاً 6281007031347" style="direction:ltr;text-align:center;font-size:22px;letter-spacing:2px">
+    <button class="btn wide" id="bcOk" style="margin-top:12px">ابحث</button>`, (sh, close) => {
+    $("#bcOk", sh).onclick = () => { const c = $("#bcIn", sh).value.replace(/\D/g, ""); if (c.length < 6) return toast("اكتب الرقم كامل"); close(); lookupBarcode(c); };
+  });
+}
+const OFF_FIELDS = "code,product_name,product_name_ar,product_name_en,generic_name_ar,brands,quantity,serving_size,serving_quantity,nutriments,image_front_small_url,image_front_url,nutriscore_grade,nova_group,categories_tags";
+function fromOFF(p, code) {
+  const n = p.nutriments || {};
+  const g = (k) => { const v = n[k + "_100g"]; return v == null || v === "" ? null : +v; };
+  let kcal = g("energy-kcal"); if (kcal == null && g("energy") != null) kcal = g("energy") / 4.184;
+  if (kcal == null) return null;
+  const liquid = /\bml\b|مل|لتر|\bl\b/i.test(p.quantity || "") || (p.categories_tags || []).some((c) => /beverage|drink|milk/.test(c));
+  return { code, name: p.product_name_ar || p.generic_name_ar || p.product_name || p.product_name_en || "منتج بدون اسم", brand: (p.brands || "").split(",")[0].trim(), qty: p.quantity || "",
+    serving: +p.serving_quantity || null, servingText: p.serving_size || "", img: p.image_front_small_url || p.image_front_url || "",
+    k: kcal, p: g("proteins") || 0, c: g("carbohydrates") || 0, f: g("fat") || 0, sugar: g("sugars"), fiber: g("fiber"), satfat: g("saturated-fat"), sodium: g("sodium") != null ? g("sodium") * 1000 : g("salt") != null ? g("salt") * 400 : null,
+    nutri: p.nutriscore_grade && /^[a-e]$/.test(p.nutriscore_grade) ? p.nutriscore_grade : "", nova: p.nova_group || null, liquid, src: "off" };
+}
+async function lookupBarcode(code) {
+  S.barcodes ||= {};
+  if (S.barcodes[code]) return productSheet(S.barcodes[code]);
+  const close = sheet(`<div style="text-align:center;padding:24px 0"><span class="spin" style="width:34px;height:34px;display:inline-block;color:var(--moss)"></span><p class="muted">ندوّر على المنتج <span class="num" style="direction:ltr;display:inline-block">${esc(code)}</span>…</p></div>`);
+  let prod = null;
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`, { signal: AbortSignal.timeout?.(12000) });
+    const j = await r.json(); if (j.status === 1 && j.product) prod = fromOFF(j.product, code);
+  } catch (e) {}
+  close();
+  setTimeout(() => (prod ? (S.barcodes[code] = prod, save(), productSheet(prod)) : notFoundSheet(code)), 330);
+}
+function notFoundSheet(code) {
+  sheet(`<h3>ما لقينا هذا المنتج</h3><p class="muted">الباركود <span class="num" style="direction:ltr;display:inline-block">${esc(code)}</span> مو موجود في قاعدة المنتجات. صوّر جدول القيم الغذائية على العلبة والذكاء الاصطناعي يقراه، ونحفظه لك عشان المرة الجاية يطلع على طول.</p>
+    <label class="btn warm wide" style="margin-top:6px">${I.cam} صوّر ملصق القيم الغذائية<input type="file" id="lbF" accept="image/*" capture="environment" hidden></label>
+    <button class="btn line wide" id="lbM" style="margin-top:10px">أكتب القيم بنفسي</button>`, (sh, close) => {
+    $("#lbM", sh).onclick = () => { close(); setTimeout(customSheet, 330); };
+    $("#lbF", sh).onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const lb = $("label.btn", sh); lb.innerHTML = `<span class="spin"></span> نقرأ الملصق…`;
+      try {
+        const im = await shrink(f, 1400);
+        const r = await callAI({ op: "label", images: [{ mime: im.mime, data: im.data }] });
+        if (!r.ok || !r.kcal) throw new Error("nolabel");
+        const per = r.basis === "serving" && r.serving_g ? 100 / r.serving_g : 1;
+        const prod = { code, name: r.name_ar || "منتج", brand: r.brand, qty: "", serving: r.serving_g || null, servingText: r.serving_text, img: im.url.length < 200000 ? im.url : "",
+          k: r.kcal * per, p: r.p * per, c: r.c * per, f: r.f * per, sugar: r.sugar * per, fiber: r.fiber * per, satfat: r.satfat * per, sodium: r.sodium_mg * per, liquid: r.liquid, src: "label" };
+        S.barcodes ||= {}; S.barcodes[code] = prod; save(); close(); setTimeout(() => productSheet(prod), 330);
+      } catch (er) { lb.innerHTML = `${I.cam} صوّر ملصق القيم الغذائية<input type="file" id="lbF" accept="image/*" capture="environment" hidden>`; toast(er.message === "nolabel" ? "ما قدرنا نقرأ الملصق. صوّره قريب وواضح" : aiErr(er)); close(); setTimeout(() => notFoundSheet(code), 330); }
+    };
+  });
+}
+function productSheet(pr) {
+  const u = pr.liquid ? "مل" : "غ";
+  let grams = pr.serving || 100, mode = pr.serving ? "srv" : "g", srvN = 1;
+  const amt = () => (mode === "srv" ? srvN * pr.serving : grams);
+  const warn = [];
+  if (pr.sugar != null && pr.sugar > (pr.liquid ? 6 : 15)) warn.push(`سكر عالي (${fmt(pr.sugar, 1)}غ لكل 100${u})`);
+  if (pr.satfat != null && pr.satfat > 5) warn.push("دهون مشبعة عالية");
+  if (pr.sodium != null && pr.sodium > 600) warn.push("ملح عالي");
+  const good = pr.p >= 10 && pr.k < 200 ? "مصدر بروتين ممتاز للدايت" : "";
+  const upd = (sh) => {
+    const a = amt(), x = a / 100;
+    $(".stepper .v", sh).innerHTML = mode === "srv" ? `${fmt(srvN, 1)}<div class="muted small" style="font-weight:500">حصة = ${fmt(a)}${u}</div>` : `${fmt(grams)}<div class="muted small" style="font-weight:500">${u}</div>`;
+    $(".mtable", sh).innerHTML = [["سعرات", pr.k], ["بروتين", pr.p], ["كارب", pr.c], ["دهون", pr.f]].map(([n, v], i) => `<div><b class="num">${fmt(v * x, i ? 1 : 0)}</b><span>${n}${i ? " غ" : ""}</span></div>`).join("");
+  };
+  sheet(`<div class="prod-h">${pr.img ? `<img src="${esc(pr.img)}" alt="" onerror="this.remove()">` : `<span class="prod-ph">${I.barcode}</span>`}<div><h3>${esc(pr.name)}</h3><div class="muted small">${esc([pr.brand, pr.qty].filter(Boolean).join(" · "))}</div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${pr.nutri ? `<span class="ns ns-${pr.nutri}">Nutri-Score ${pr.nutri.toUpperCase()}</span>` : ""}${pr.src === "label" ? `<span class="chip" style="padding:3px 10px;font-size:12px">من الملصق</span>` : ""}</div></div></div>
+    <table class="ntab"><tr><th></th><th>لكل 100${u}</th></tr>
+      ${[["السعرات", pr.k, ""], ["البروتين", pr.p, "غ"], ["الكربوهيدرات", pr.c, "غ"], ["منها سكر", pr.sugar, "غ"], ["الألياف", pr.fiber, "غ"], ["الدهون", pr.f, "غ"], ["منها مشبعة", pr.satfat, "غ"], ["الصوديوم", pr.sodium, "ملغ"]].filter((r) => r[1] != null).map(([n, v, un]) => `<tr><td>${n}</td><td class="num">${fmt(v, v < 10 ? 1 : 0)} ${un}</td></tr>`).join("")}</table>
+    ${warn.length || good ? `<div class="pwarn">${warn.map((w) => `<span>${esc(w)}</span>`).join("")}${good ? `<span class="good">${good}</span>` : ""}</div>` : ""}
+    ${pr.serving ? `<div class="seg" style="margin-top:14px"><button data-md="srv" class="${mode === "srv" ? "on" : ""}">بالحصة${pr.servingText ? ` (${esc(pr.servingText).slice(0, 18)})` : ""}</button><button data-md="g" class="${mode === "g" ? "on" : ""}">بال${pr.liquid ? "مل" : "غرام"}</button></div>` : ""}
+    <div class="stepper"><button data-s="-1" aria-label="أقل">−</button><div class="v num"></div><button data-s="1" aria-label="أكثر">+</button></div>
+    <div class="mtable"></div>
+    <div class="seg" style="margin-bottom:14px">${MEALS.map(([k, n]) => `<button data-m="${k}" class="${k === aiMeal ? "on" : ""}">${n}</button>`).join("")}</div>
+    <button class="btn wide" id="padd">أضف</button>
+    <button class="link" id="pscan" style="display:block;margin:12px auto 0">${I.barcode.replace("<svg", '<svg style="width:16px;height:16px;vertical-align:-3px"')} امسح منتج ثاني</button>`, (sh, close) => {
+    let m = aiMeal; upd(sh);
+    $$("[data-md]", sh).forEach((b) => (b.onclick = () => { mode = b.dataset.md; $$("[data-md]", sh).forEach((x) => x.classList.toggle("on", x === b)); upd(sh); }));
+    $$("[data-s]", sh).forEach((b) => (b.onclick = () => { const d = +b.dataset.s; if (mode === "srv") srvN = clamp(srvN + d * 0.5, 0.5, 20); else grams = clamp(grams + d * (grams >= 100 ? 25 : 10), 5, 3000); upd(sh); }));
+    $$("[data-m]", sh).forEach((b) => (b.onclick = () => { m = b.dataset.m; $$("[data-m]", sh).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $("#padd", sh).onclick = () => {
+      const a = amt();
+      addFood({ id: "bc" + pr.code, n: pr.name + (pr.brand ? ` (${pr.brand})` : ""), por: `${fmt(a)}${u}`, k: pr.k * a / 100, p: pr.p * a / 100, c: pr.c * a / 100, f: pr.f * a / 100 }, 1, m);
+      close(); toast(`انضاف ${pr.name} إلى ${mealName(m)}`); if (location.hash.includes("today")) route();
+    };
+    $("#pscan", sh).onclick = () => { close(); setTimeout(openScanner, 330); };
+  });
 }
 
 // ===== التمارين =====

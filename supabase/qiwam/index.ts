@@ -37,6 +37,13 @@ const COACH = `You are a personal fat-loss coach (nutrition + training). Review 
 ${STYLE}
 Return ONLY JSON: {"headline_ar":"جملة تلخص الأسبوع","score":0-100,"wins_ar":["إنجاز"],"fixes_ar":["شيء واحد محدد يتحسن"],"tomorrow_ar":["مهمة واضحة لبكرة"],"tip_ar":"نصيحة قصيرة"}`;
 
+const LABEL = `You read photos of a packaged food product for a diet app in Oman: the nutrition facts table (English and/or Arabic) and possibly the front of the pack.
+Read ONLY what is printed. Prefer the "per 100 g / 100 ml" column; if only "per serving" exists, give per-serving values and the serving size in grams/ml.
+Energy: use kcal; if only kJ is printed, divide by 4.184. Sodium in mg (if only salt in g: sodium mg = salt g × 400).
+If the photo is not a nutrition label or food package, set "ok": false.
+${STYLE}
+Return ONLY JSON: {"ok":true,"name_ar":"اسم المنتج بالعربي إن ظهر أو ترجمة قصيرة","brand":"","basis":"100g|serving","serving_g":0,"serving_text":"حصة كما هي مكتوبة","kcal":0,"p":0,"c":0,"f":0,"sugar":0,"fiber":0,"satfat":0,"sodium_mg":0,"liquid":false,"confidence":0-100}`;
+
 type Img = { mime: string; data: string };
 type Step = [string, boolean, number]; // model, low thinking, timeout ms
 // fast model first (2–3 s); bigger models only as fallbacks
@@ -200,7 +207,7 @@ Deno.serve(async (req) => {
     return J(req, { ok: true, ...(data || { days: {}, workouts: [], updated_at: null, pushes: 0 }) });
   }
   if (!ready) return J(req, { error: "not_ready" }, 503);
-  if (!["meal", "suggest", "coach"].includes(op)) return J(req, { error: "bad_op" }, 400);
+  if (!["meal", "suggest", "coach", "label"].includes(op)) return J(req, { error: "bad_op" }, 400);
   const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "?").split(",")[0].trim();
   const { data: rl } = await sb.rpc("qiwam_hit", { p_ip: ip, p_op: op });
   if (rl && rl.ok === false) return J(req, { error: "rate", why: rl.why }, 429);
@@ -213,6 +220,15 @@ Deno.serve(async (req) => {
       const o = await ai(`${MEAL}\n\nWhat the person wrote: ${text || "(photo only)"}`, imgs, FAST);
       const items = (Array.isArray(o.json?.items) ? o.json.items : []).slice(0, 12).map(food).filter((i: any) => i.name_ar && i.kcal > 0);
       return J(req, { ok: true, items, note_ar: str(o.json?.note_ar, 300), model: o.model });
+    }
+    if (op === "label") {
+      const imgs: Img[] = (Array.isArray(body?.images) ? body.images : []).slice(0, 2)
+        .filter((i: any) => typeof i?.data === "string" && /^image\/(jpeg|png|webp)$/.test(i?.mime) && i.data.length < 2_800_000);
+      if (!imgs.length) return J(req, { error: "no_image" }, 400);
+      const o = await ai(LABEL, imgs, FAST);
+      const r = o.json || {}; const f = (x: any, m = 2000) => Math.max(0, Math.min(m, Math.round((Number(x) || 0) * 10) / 10));
+      return J(req, { ok: r.ok !== false, name_ar: str(r.name_ar, 80), brand: str(r.brand, 60), basis: r.basis === "serving" ? "serving" : "100g", serving_g: f(r.serving_g, 2000), serving_text: str(r.serving_text, 60),
+        kcal: f(r.kcal, 1000), p: f(r.p, 100), c: f(r.c, 100), f: f(r.f, 100), sugar: f(r.sugar, 100), fiber: f(r.fiber, 100), satfat: f(r.satfat, 100), sodium_mg: f(r.sodium_mg, 10000), liquid: !!r.liquid, confidence: num(r.confidence, 100), model: o.model });
     }
     if (op === "suggest") {
       const ctx = { remaining_kcal: num(body.kcal, 5000), remaining_protein_g: num(body.p, 400), meal: str(body.meal, 20), dislikes: str(body.dislikes, 200), eaten_today: (Array.isArray(body.eaten) ? body.eaten : []).slice(0, 20).map((x: any) => str(x, 60)) };
