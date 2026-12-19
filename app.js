@@ -53,6 +53,9 @@ const I = {
   walk: ic('<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 11l3-3 3 3 3 1M12 8l-1 5"/>'),
   run: ic('<circle cx="15" cy="4" r="2"/><path d="M5 21l4-5 3 1 1-5-4-2-3 3M12 12l3 3 4-1M13 7l4 2"/>'),
   bolt: ic('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
+  watch: ic('<rect x="6" y="6" width="12" height="12" rx="3.5"/><path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3M12 9.5V12l1.5 1.5"/>'),
+  heart: ic('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
+  bed: ic('<path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.8"/>'),
   gear: ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>'),
 };
 
@@ -90,12 +93,16 @@ function plan(p = S.profile, w = curW()) {
   const bmi = w / (p.h / 100) ** 2;
   return { bmr: Math.round(bmr), tdee: Math.round(tdee), kcal: p.kcalOverride || kcal, auto: kcal, capped, protein, fat, carbs, glasses, weeks, goalDate, bmi, lose };
 }
-function totals(d) {
+function totals(d, k = dkey()) {
   const t = { k: 0, p: 0, c: 0, f: 0 };
   for (const x of d.food) { t.k += x.k * x.q; t.p += x.p * x.q; t.c += x.c * x.q; t.f += x.f * x.q; }
-  t.ex = d.ex.reduce((a, e) => a + e.kcal, 0) + stepsKcal(d.steps);
+  const app = d.ex.reduce((a, e) => a + e.kcal, 0) + stepsKcal(d.steps), w = WD(k);
+  // الساعة تقيس كل الحركة (بما فيها التمارين) فنأخذ الأكبر بدل الجمع حتى ما تنحسب مرتين
+  t.ex = w?.active ? Math.max(w.active, app) : app;
+  t.watch = !!w?.active;
   return t;
 }
+const WD = (k = dkey()) => S.watch?.days?.[k] || null;
 const stepsKcal = (s) => Math.round((s || 0) * 0.0005 * curW() * 0.6); // نحسب جزء الخطوات الزائد عن الحركة العادية
 const bmiCat = (b) => (b < 18.5 ? "نحيف" : b < 25 ? "وزن صحي" : b < 30 ? "وزن زائد" : "سمنة");
 function streak() {
@@ -239,13 +246,14 @@ function vToday(v) {
       <div class="card-h"><h2 id="bH">سعرات اليوم</h2></div>
       <div class="budget">
         <div><div class="big num ${left < 0 ? "over" : ""}">${fmt(Math.abs(left))}</div><div class="lbl">${left < 0 ? "سعرة فوق الخطة" : "سعرة باقية لك"}</div></div>
-        <div class="eq num">الخطة <b>${fmt(P.kcal)}</b><br>− الأكل <b>${fmt(t.k)}</b><br>+ الحركة <b>${fmt(Math.round(t.ex * 0.5))}</b></div>
+        <div class="eq num">الخطة <b>${fmt(P.kcal)}</b><br>− الأكل <b>${fmt(t.k)}</b><br>+ الحركة${t.watch ? " ⌚" : ""} <b>${fmt(Math.round(t.ex * 0.5))}</b></div>
       </div>
       <div class="cbar" aria-hidden="true">${(() => { const tot = Math.max(budget, t.k); const e = Math.min(t.k, budget); return `<i class="eat" style="width:${(e / tot) * 100}%"></i>${t.k > budget ? `<i class="over" style="width:${((t.k - budget) / tot) * 100}%"></i>` : ""}`; })()}</div>
       <div class="macros">
         ${mac("بروتين", t.p, P.protein, "var(--moss)")}${mac("كارب", t.c, P.carbs, "var(--saffron)")}${mac("دهون", t.f, P.fat, "var(--violet)")}
       </div>
     </section>
+    ${S.watch?.token ? watchCard() : ""}
     ${fastCard}
     </div><div class="col">
     <section class="card" aria-labelledby="mH">
@@ -266,10 +274,11 @@ function vToday(v) {
         <div class="muted small">${isTrain ? `${sess.ex.length} تمارين · تقريباً ${sessMin(sess)} دقيقة · ${esc(program().n)}` : "الراحة جزء من الخطة. مشي خفيف يساعد الحرق بدون إرهاق."}</div>
         <div class="row" style="margin-top:10px">${isTrain ? `<button class="btn" id="goTrain">${I.play} ابدأ</button>` : `<button class="btn ghost" id="logAct">سجّل نشاط</button>`}<a class="link" href="#/train">الخطة</a></div></div></div>
     </section>
-    <section class="card" aria-labelledby="sH">
+    ${S.watch?.token ? "" : `<section class="card" aria-labelledby="sH">
       <div class="card-h"><h2 id="sH">الخطوات</h2><span class="side num">≈ ${fmt(stepsKcal(d.steps))} سعرة</span></div>
       <div class="row"><input class="in num grow" id="steps" type="number" inputmode="numeric" min="0" max="100000" placeholder="كم خطوة مشيت اليوم؟" value="${d.steps || ""}" aria-label="عدد الخطوات"><button class="btn ghost" id="stepsOk">حفظ</button></div>
-    </section>
+      <button class="link" id="wLink" style="margin-top:12px">${I.watch} اربط ساعتك عشان تنحسب الخطوات والنبض والنوم تلقائياً</button>
+    </section>`}
     <section class="card flat"><div class="row" style="align-items:flex-start"><span style="color:var(--saffron);flex:none;width:24px">${I.spark}</span><div><b>نصيحة اليوم</b><div class="muted">${esc(tip)}</div></div></div></section>
     </div></div>
     <p class="disclaim">قِوام أداة مساعدة وليست بديلاً عن الطبيب. إذا عندك مرض مزمن أو حمل أو تاخذ أدوية، استشر طبيبك قبل الدايت.</p>`;
@@ -280,7 +289,9 @@ function vToday(v) {
   $$("[data-gl]", v).forEach((b) => (b.onclick = () => { const i = +b.dataset.gl, dd = day(); dd.water = dd.water === i + 1 ? i : i + 1; save(); $$("[data-gl]", v).forEach((g, j) => g.classList.toggle("on", j < dd.water)); $("#wH").nextElementSibling.textContent = `${fmt((dd.water * S.settings.glass) / 1000, 2)} من ${fmt((P.glasses * S.settings.glass) / 1000, 2)} لتر`; if (dd.water === P.glasses) toast("كمّلت ماء اليوم 💧"); }));
   bindInstall(v);
   $("#logW").onclick = weightSheet;
-  $("#stepsOk").onclick = () => { day().steps = clamp(+$("#steps").value || 0, 0, 100000); save(); route(); toast("تم حفظ الخطوات"); };
+  $("#wLink", v)?.addEventListener("click", watchSheet);
+  $("#wOpen", v)?.addEventListener("click", watchSheet);
+  $("#stepsOk") && ($("#stepsOk").onclick = () => { day().steps = clamp(+$("#steps").value || 0, 0, 100000); save(); route(); toast("تم حفظ الخطوات"); });
   $("#goTrain")?.addEventListener("click", () => startPlayer(sess));
   $("#logAct")?.addEventListener("click", actSheet);
   bindFast(v);
@@ -488,6 +499,7 @@ function vTrain(v) {
       <div class="card-h"><h2 id="actH">سجّل نشاط ثاني</h2></div>
       <p class="muted small" style="margin-top:-6px">مشي، بادل، كرة… نحسب الحرق حسب وزنك ونضيف نصه لميزانيتك.</p>
       <button class="btn ghost wide" id="act">+ نشاط</button>
+      ${(S.watch?.workouts || []).filter((w) => w.start.slice(0, 10) === dkey()).map((w) => `<div class="item" style="margin-top:8px"><span class="n">${I.watch.replace("<svg", '<svg style="width:15px;height:15px;vertical-align:-2px"')} ${esc(w.name)} <span class="muted num">· ${fmt(w.min)} د${w.hr ? ` · نبض ${w.hr}` : ""}</span></span><span class="k num">${fmt(w.kcal)} سعرة</span></div>`).join("")}
       ${day().ex.length ? `<div class="items" style="margin:12px 0 0">${day().ex.map((e) => `<div class="item"><span class="n">${esc(e.n)} <span class="muted num">· ${fmt(e.min)} د</span></span><span class="k num">${fmt(e.kcal)} سعرة</span></div>`).join("")}</div>` : ""}
     </section>
     <section class="card" aria-labelledby="allH">
@@ -655,6 +667,7 @@ function vProg(v) {
     </div>${S.waist.length ? `<p class="muted small" style="margin:12px 0 0">محيط الخصر: <b class="num">${fmt(S.waist[S.waist.length - 1].cm)}</b> سم${S.waist.length > 1 ? ` (${S.waist[S.waist.length - 1].cm - S.waist[0].cm <= 0 ? "−" : "+"}${fmt(Math.abs(S.waist[S.waist.length - 1].cm - S.waist[0].cm), 1)} من أول قياس)` : ""}</p>` : ""}</section>
     </div><div class="col">
     <section class="coach" id="coach" aria-labelledby="coH">${coachHTML()}</section>
+    ${watchWeekHTML()}
     <section class="card" aria-labelledby="wkH"><div class="card-h"><h2 id="wkH">سعرات آخر 7 أيام</h2><span class="side">الخط = خطتك</span></div>${barsHTML(P)}</section>
     <section class="card" aria-labelledby="hmH"><div class="card-h"><h2 id="hmH">التزامك آخر 5 أسابيع</h2></div>${heatHTML(P)}
       <div class="legend"><span><i style="background:var(--card2)"></i>ما في تسجيل</span><span><i style="background:var(--saffron-t)"></i>سجّلت</span><span><i style="background:color-mix(in srgb,var(--moss) 45%,var(--card2))"></i>ضمن الخطة</span><span><i style="background:var(--moss)"></i>خطة + تمرين</span></div></section>
@@ -693,14 +706,14 @@ function chartSVG(W, tr, p, rate) {
   </svg>`;
 }
 function barsHTML(P) {
-  const now = new Date(), arr = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6); return { d, t: totals(peekDay(dkey(d))) }; });
+  const now = new Date(), arr = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6); return { d, t: totals(peekDay(dkey(d)), dkey(d)) }; });
   const max = Math.max(P.kcal * 1.3, ...arr.map((x) => x.t.k));
   return `<div class="bars"><div class="tl" style="bottom:calc(${(P.kcal / max) * 100}% * (140 - 30) / 140 + 26px)"></div>${arr.map((x) => `<div class="b"><span class="num">${x.t.k ? fmt(x.t.k) : ""}</span><i class="${!x.t.k ? "zero" : x.t.k > P.kcal * 1.08 ? "over" : ""}" style="height:${x.t.k ? Math.max(4, (x.t.k / max) * 100) : 3}%"></i>${DAYS_S[x.d.getDay()]}</div>`).join("")}</div>`;
 }
 function heatHTML(P) {
   const now = new Date(), start = addDays(now, -now.getDay() - 28);
   return `<div class="heat">${DAYS_S.map((d) => `<span class="small muted" style="text-align:center">${d}</span>`).join("")}${Array.from({ length: 35 }, (_, i) => {
-    const d = addDays(start, i), k = dkey(d), x = peekDay(k), t = totals(x);
+    const d = addDays(start, i), k = dkey(d), x = peekDay(k), t = totals(x, k);
     if (d > now) return `<i style="opacity:.35"></i>`;
     const logged = x.food.length > 0, ok = logged && t.k <= (P.kcal + t.ex * 0.5) * 1.08 && t.k >= P.kcal * 0.6, wk = x.ex.length > 0;
     return `<i class="${ok && wk ? "l3" : ok ? "l2" : logged || wk ? "l1" : ""} ${k === dkey() ? "today" : ""}" title="${k}"></i>`;
@@ -720,8 +733,8 @@ function bindCoach() {
   const b = $("#coGo"); if (!b) return;
   b.onclick = async () => {
     const p = S.profile, P = plan(), now = new Date();
-    const days = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6), k = dkey(d), x = peekDay(k), t = totals(x);
-      return { date: k, logged_food: x.food.length > 0, kcal: Math.round(t.k), protein_g: Math.round(t.p), water_l: +((x.water * S.settings.glass) / 1000).toFixed(2), workouts: x.ex.map((e) => `${e.n} ${e.min}min`), steps: x.steps || 0 }; });
+    const days = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6), k = dkey(d), x = peekDay(k), t = totals(x, k), w = WD(k) || {};
+      return { watch: w.steps || w.sleep || w.rhr ? { steps: w.steps, active_kcal: w.active, resting_hr: w.rhr, avg_hr: w.hravg, sleep_min: w.sleep, deep_min: w.deep, hrv_ms: w.hrv } : undefined, date: k, logged_food: x.food.length > 0, kcal: Math.round(t.k), protein_g: Math.round(t.p), water_l: +((x.water * S.settings.glass) / 1000).toFixed(2), workouts: x.ex.map((e) => `${e.n} ${e.min}min`), steps: x.steps || 0 }; });
     const data = { profile: { sex: p.sex, age: p.age, height_cm: p.h, start_kg: p.w0, goal_kg: p.goal, plan_kcal: P.kcal, protein_target_g: P.protein, water_target_l: +((P.glasses * S.settings.glass) / 1000).toFixed(1), planned_pace_kg_week: p.pace, trainings_per_week: p.dpw }, days, weights_last_30d: S.weights.slice(-15) };
     b.disabled = true; b.innerHTML = `<span class="spin"></span> نراجع…`;
     try { const r = await callAI({ op: "coach", data }); S.coach = { ...r, date: `${DAYS[now.getDay()]} ${dateAr(now)}` }; save(); $("#coach").innerHTML = coachHTML(); bindCoach(); }
@@ -753,6 +766,7 @@ function vMe(v) {
       <div class="between" style="margin-top:14px"><div><b>حجم كوب الماء</b></div><div class="seg" style="width:180px">${[200, 250, 330].map((g) => `<button data-g="${g}" class="${S.settings.glass === g ? "on" : ""}">${g} مل</button>`).join("")}</div></div>
       <div class="field" style="margin-top:14px"><label for="dis">أكل ما تحبه أو عندك حساسية منه (للاقتراحات)</label><input class="in" id="dis" value="${esc(p.dislikes || "")}" placeholder="مثلاً: سمك، حليب"></div>
     </section></div><div class="col">
+    <section class="card"><div class="between"><div><b>${I.watch.replace("<svg", '<svg style="width:18px;height:18px;vertical-align:-3px"')} ساعتك</b><div class="muted small">${S.watch?.updated ? `متصلة، آخر بيانات ${ago(S.watch.updated)}` : "هواوي، أمازفيت أو أي ساعة ترسل لـ«صحة» آبل"}</div></div><button class="btn ${S.watch?.updated ? "line" : "warm"}" id="wMe">${S.watch?.updated ? "الإعدادات" : "اربط"}</button></div></section>
     ${isStandalone() ? "" : `<section class="card"><div class="between"><div><b>ثبّته كتطبيق</b><div class="muted small">أيقونة على شاشتك ويفتح بملء الشاشة</div></div><button class="btn warm" id="instMe">أضفه</button></div></section>`}
     <section class="card"><div class="card-h"><h2>بياناتك محفوظة عندك</h2></div>
       <p class="muted small" style="margin-top:-6px">كل شيء محفوظ في جهازك فقط، ما في حساب ولا سيرفر. خذ نسخة احتياطية إذا بتغيّر الجوال.</p>
@@ -763,6 +777,7 @@ function vMe(v) {
     </div></div>`;
   $("#redo").onclick = () => onboarding(true);
   $("#instMe", v)?.addEventListener("click", installNow);
+  $("#wMe", v).onclick = watchSheet;
   $("#koS").onclick = () => { const k = +$("#ko").value; p.kcalOverride = k >= 1000 && k <= 5000 ? k : null; save(); route(); toast(p.kcalOverride ? "تم تحديد السعرات يدوياً" : "رجعنا للحساب التلقائي"); };
   $$("[data-t]", v).forEach((b) => (b.onclick = () => { S.settings.theme = b.dataset.t; save(); applyTheme(); route(); }));
   $$("[data-fs]", v).forEach((b) => (b.onclick = () => { const h = +b.dataset.fs; S.settings.fast = h > 0; if (h) S.settings.fastH = h; else S.fastStart = null; save(); route(); }));
@@ -772,6 +787,96 @@ function vMe(v) {
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `qiwam-${dkey()}.json`; a.click(); };
   $("#imp").onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.profile) throw 0; S = Object.assign(DEF(), j); save(); applyTheme(); route(); toast("تم استرجاع بياناتك"); } catch (er) { toast("الملف غير صالح"); } };
   $("#rst").onclick = () => { if (confirm("أكيد؟ بينمسح كل شيء: الخطة، الأكل، الأوزان. ما يمدي نرجعها.")) { localStorage.removeItem(KEY); S = DEF(); location.hash = ""; route(); } };
+}
+
+// ===== الساعة (هواوي / أمازفيت عبر Apple Health) =====
+const HAE_URL = (t) => `${API}?op=health&t=${t}`;
+let watchBusy = false;
+async function syncWatch(force) {
+  const W = S.watch; if (!W?.token || watchBusy) return;
+  if (!force && W.fetched && Date.now() - W.fetched < 3 * 60e3) return;
+  watchBusy = true;
+  try {
+    const r = await callAI({ op: "health_get", token: W.token });
+    const before = JSON.stringify(W.days || {});
+    Object.assign(W, { days: r.days || {}, workouts: r.workouts || [], updated: r.updated_at, pushes: r.pushes || 0, fetched: Date.now() });
+    // وزن من ميزان ذكي متصل بالصحة: نضيفه إذا ما سجّلت يدوياً ذاك اليوم
+    for (const [k, x] of Object.entries(W.days)) if (x.weight > 30 && !S.weights.some((w) => w.d === k)) S.weights.push({ d: k, kg: x.weight, src: "watch" });
+    S.weights.sort((a, b) => (a.d < b.d ? -1 : 1));
+    save();
+    if (JSON.stringify(W.days) !== before && !document.querySelector(".sheet.on, .player, .ob")) route();
+  } catch (e) {} finally { watchBusy = false; }
+}
+const hm = (min) => `${Math.floor(min / 60)}س ${String(Math.round(min % 60)).padStart(2, "0")}د`;
+function ago(iso) { if (!iso) return "لم تصل بيانات بعد"; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 2 ? "قبل لحظات" : m < 60 ? `قبل ${m} دقيقة` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : `قبل ${Math.round(m / 1440)} يوم`; }
+function watchCard() {
+  const W = S.watch, w = WD() || {}, y = WD(dkey(addDays(new Date(), -1))) || {};
+  const sl = w.sleep ? w : null; // نوم الليلة الماضية مسجّل على تاريخ الصباح
+  if (!W.updated) return `<section class="card" aria-labelledby="wcH"><div class="card-h"><h2 id="wcH">${I.watch.replace("<svg", '<svg style="width:20px;height:20px;vertical-align:-4px"')} ساعتك</h2></div>
+    <p class="muted" style="margin:0 0 12px">الربط جاهز. ننتظر أول بيانات من تطبيق Health Auto Export. شغّل التصدير من التطبيق مرة وحدة وارجع هنا.</p><button class="btn ghost wide" id="wOpen">خطوات الربط</button></section>`;
+  const tile = (ic2, val, lbl, col) => `<div class="wt"><span style="color:${col}">${ic2}</span><b class="num">${val}</b><span>${lbl}</span></div>`;
+  const stg = sl && sl.deep + sl.rem + sl.core ? `<div class="sbar">${[["deep", "عميق", "#3b4cb8"], ["core", "خفيف", "#7d8de8"], ["rem", "أحلام", "#b38be0"], ["awake", "صاحي", "var(--saffron)"]].map(([k, n, c]) => sl[k] ? `<i style="flex:${sl[k]};background:${c}" title="${n} ${hm(sl[k])}"></i>` : "").join("")}</div>
+    <div class="legend" style="margin-top:6px">${[["deep", "عميق", "#3b4cb8"], ["core", "خفيف", "#7d8de8"], ["rem", "أحلام", "#b38be0"]].map(([k, n, c]) => sl[k] ? `<span><i style="background:${c}"></i>${n} ${hm(sl[k])}</span>` : "").join("")}</div>` : "";
+  return `<section class="card" aria-labelledby="wcH">
+    <div class="card-h"><h2 id="wcH">${I.watch.replace("<svg", '<svg style="width:20px;height:20px;vertical-align:-4px"')} من ساعتك</h2><button class="side small" id="wOpen">${ago(W.updated)}</button></div>
+    <div class="wgrid">
+      ${tile(I.steps, w.steps ? fmt(w.steps) : "—", "خطوة اليوم", "var(--moss)")}
+      ${tile(I.flame, w.active ? fmt(w.active) : "—", "سعرة حرق نشط", "var(--saffron)")}
+      ${tile(I.heart, w.rhr || y.rhr ? fmt(w.rhr || y.rhr) : "—", "نبض الراحة", "var(--pom)")}
+      ${tile(I.heart, w.hravg ? `${fmt(w.hrmin)}–${fmt(w.hrmax)}` : "—", "النبض اليوم (أقل–أعلى)", "var(--pom)")}
+    </div>
+    ${sl ? `<div class="wsleep"><div class="between"><b>${I.bed.replace("<svg", '<svg style="width:20px;height:20px;vertical-align:-4px;color:#7d8de8"')} نومك ${hm(sl.sleep)}</b><span class="muted small num">${sl.sleepStart && sl.sleepEnd ? `${sl.sleepStart} ← ${sl.sleepEnd}` : ""}</span></div>${stg}
+      ${sl.sleep < 360 ? `<p class="small" style="margin:8px 0 0;color:var(--pom)">نمت أقل من 6 ساعات: الجوع اليوم بيكون أعلى، خل عندك سناك بروتين جاهز.</p>` : ""}</div>` : ""}
+    ${w.hrv || w.spo2 ? `<div class="row small muted" style="margin-top:10px;gap:16px">${w.hrv ? `<span>تقلب النبض <b class="num" style="color:var(--ink)">${fmt(w.hrv)}</b> ms</span>` : ""}${w.spo2 ? `<span>أكسجين الدم <b class="num" style="color:var(--ink)">${fmt(w.spo2)}%</b></span>` : ""}</div>` : ""}
+  </section>`;
+}
+function watchSheet() {
+  const W = (S.watch ||= {});
+  if (!W.token) { const a = new Uint8Array(16); crypto.getRandomValues(a); W.token = [...a].map((x) => x.toString(16).padStart(2, "0")).join(""); save(); }
+  const url = HAE_URL(W.token);
+  const st = (n, t) => `<div><i>${n}</i><span>${t}</span></div>`;
+  sheet(`<h3>اربط ساعتك</h3>
+    <p class="muted">الآيفون ما يسمح للمواقع تتصل بالساعة مباشرة، فنمرّ عبر «صحة» آبل: ساعتك ← تطبيقها ← صحة آبل ← قِوام. كل شيء يصير تلقائي بعد الإعداد.</p>
+    <h4 class="wh">1. خلّ تطبيق الساعة يرسل لـ«صحة» آبل</h4>
+    <div class="steps-ios">
+      ${st("⌚", "<b>هواوي Watch Fit 4:</b> افتح تطبيق Huawei Health ← «أنا» ← الإعدادات ← «مشاركة البيانات» ← «صحة» (Health)، وفعّل كل الأنواع: الخطوات، السعرات، النبض، النوم، الأكسجين، التمارين.")}
+      ${st("⌚", "<b>سوار Amazfit:</b> افتح تطبيق Zepp ← «الملف الشخصي» ← «إضافة حسابات» ← «Apple Health» وفعّل الكل.")}
+      ${st("!", "إذا الاثنين يرسلون خطوات، افتح تطبيق «صحة» ← الخطوات ← «مصادر البيانات» واسحب الساعة اللي تلبسها أكثر لفوق عشان ما تنحسب مرتين.")}
+    </div>
+    <h4 class="wh">2. ثبّت «Health Auto Export» وخله يرسل لقِوام</h4>
+    <div class="steps-ios">
+      ${st(1, 'ثبّت تطبيق <b>Health Auto Export – JSON+CSV</b> من App Store واسمح له يقرأ «صحة». (الإرسال التلقائي يحتاج اشتراكه المدفوع)')}
+      ${st(2, "افتح Automations ← + ← اختر <b>REST API</b>")}
+      ${st(3, `في خانة URL الصق هذا الرابط:<div class="urlbox"><code id="wUrl">${url}</code><button class="btn ghost" id="wCopy" style="min-height:38px">نسخ</button></div>`)}
+      ${st(4, "Data Type: <b>Health Metrics</b> ← اختر: Step Count، Active Energy، Basal Energy Burned، Heart Rate، Resting Heart Rate، Heart Rate Variability، Blood Oxygen Saturation، Sleep Analysis، Weight & Body Mass، Walking + Running Distance")}
+      ${st(5, "Export Format: <b>JSON</b> ، Time Grouping: <b>Day</b> ، Date Range: <b>Last 7 Days</b> ، والمزامنة كل ساعة. فعّل الأتمتة واحفظ")}
+      ${st(6, "(اختياري) أتمتة ثانية بنفس الرابط ونوعها <b>Workouts</b> عشان تمارين الساعة تظهر هنا")}
+      ${st(7, "اضغط «Manual Export» أو «Run» مرة وحدة، وبعدها ارجع واضغط «تحقق»")}
+    </div>
+    <div class="row"><button class="btn grow" id="wTest">تحقق من الاتصال</button><button class="btn danger" id="wOff">فك الربط</button></div>
+    <p class="muted small" id="wRes" style="text-align:center;margin:10px 0 0">${W.updated ? `آخر بيانات وصلت ${ago(W.updated)}` : "ما وصلت بيانات للحين"}</p>
+    <p class="disclaim">الرابط خاص فيك، لا تشاركه. بيانات الساعة تنحفظ مشفّرة الاسم على خادم قِوام لمدة 90 يوم فقط.</p>`, (sh, close) => {
+    $("#wCopy", sh).onclick = async () => { try { await navigator.clipboard.writeText(url); toast("انسخ الرابط"); } catch (e) { const r = document.createRange(); r.selectNode($("#wUrl", sh)); getSelection().removeAllRanges(); getSelection().addRange(r); toast("حدد الرابط وانسخه"); } };
+    $("#wTest", sh).onclick = async () => { const b = $("#wTest", sh); b.disabled = true; b.innerHTML = `<span class="spin"></span>`; await syncWatch(true); b.disabled = false; b.textContent = "تحقق من الاتصال";
+      const n = Object.keys(S.watch.days || {}).length; $("#wRes", sh).innerHTML = n ? `<b style="color:var(--moss)">متصل ✓</b> وصلت بيانات ${n} يوم، آخرها ${ago(S.watch.updated)}` : "ما وصلت بيانات للحين. تأكد إنك ضغطت Manual Export في التطبيق."; if (n) route(); };
+    $("#wOff", sh).onclick = () => { if (confirm("تفك ربط الساعة؟ بيتوقف الرابط الحالي.")) { S.watch = null; save(); close(); route(); toast("انفك الربط"); } };
+  });
+}
+function watchWeekHTML() {
+  if (!S.watch?.updated) return "";
+  const now = new Date(), arr = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6); return { d, w: WD(dkey(d)) || {} }; });
+  const row = (lbl, key, f, col, max) => { const m = max || Math.max(1, ...arr.map((x) => x.w[key] || 0)); return `<div class="wk7"><span class="l">${lbl}</span><div class="bs">${arr.map((x) => `<div class="b2"><em class="num">${x.w[key] ? f(x.w[key]) : ""}</em><i style="height:${x.w[key] ? Math.max(4, (x.w[key] / m) * 38) : 0}px;background:${col}"></i></div>`).join("")}</div></div>`; };
+  const sleeps = arr.filter((x) => x.w.sleep).map((x) => x.w.sleep), rhrs = arr.filter((x) => x.w.rhr).map((x) => x.w.rhr);
+  return `<section class="card" aria-labelledby="w7H"><div class="card-h"><h2 id="w7H">من ساعتك آخر 7 أيام</h2></div>
+    <div class="stats" style="margin-bottom:12px">
+      <div class="stat"><b class="num">${sleeps.length ? hm(sleeps.reduce((a, b) => a + b, 0) / sleeps.length) : "—"}</b><span>متوسط نومك</span></div>
+      <div class="stat"><b class="num">${rhrs.length ? fmt(rhrs.reduce((a, b) => a + b, 0) / rhrs.length) : "—"}</b><span>متوسط نبض الراحة${rhrs.length > 2 ? (rhrs[rhrs.length - 1] < rhrs[0] ? " ↓ لياقتك تتحسن" : "") : ""}</span></div>
+    </div>
+    ${row("خطوات", "steps", (v) => (v >= 1000 ? fmt(v / 1000, 1) + "k" : fmt(v)), "var(--moss)")}
+    ${row("نوم", "sleep", (v) => fmt(v / 60, 1), "#7d8de8")}
+    ${row("حرق", "active", (v) => fmt(v), "var(--saffron)")}
+    <div class="wk7"><span class="l"></span><div class="bs">${arr.map((x) => `<div class="b2 d">${DAYS_S[x.d.getDay()]}</div>`).join("")}</div></div>
+  </section>`;
 }
 
 // ===== التثبيت كتطبيق =====
@@ -888,3 +993,6 @@ function onboarding(edit) {
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => { if (S.settings.theme === "auto") { applyTheme(); route(); } });
 if ("serviceWorker" in navigator && location.protocol === "https:") addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 route();
+syncWatch();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && syncWatch());
+setInterval(() => document.visibilityState === "visible" && syncWatch(), 5 * 60e3);

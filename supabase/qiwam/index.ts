@@ -89,15 +89,117 @@ const num = (x: any, max = 20000) => Math.max(0, Math.min(max, Math.round(Number
 const str = (x: any, n = 120) => String(x ?? "").replace(/[Ѐ-ӿ぀-鿿]/g, "").slice(0, n);
 const food = (i: any) => ({ name_ar: str(i?.name_ar, 80), portion_ar: str(i?.portion_ar, 80), grams: num(i?.grams, 5000), kcal: num(i?.kcal, 6000), p: num(i?.p, 500), c: num(i?.c, 800), f: num(i?.f, 400), confidence: num(i?.confidence, 100) });
 
+// ---------- watch / Apple Health sync (Health Auto Export REST API, or a simple JSON) ----------
+async function sha(s: string) {
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("qiwam:" + s)));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const TOKEN = /^[a-f0-9]{32}$/;
+const n = (x: any) => (typeof x === "number" ? x : parseFloat(String(x ?? "").replace(",", "."))) || 0;
+const r1 = (x: number, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
+const dayOf = (s: any) => { const m = String(s || "").match(/(\d{4}-\d{2}-\d{2})/); return m ? m[1] : ""; };
+// Health Auto Export metric name → our key and how to combine within one day
+const SUM: Record<string, string> = { step_count: "steps", active_energy: "active", basal_energy_burned: "basal", walking_running_distance: "dist", flights_climbed: "flights", apple_exercise_time: "exmin", apple_stand_hour: "stand", time_in_daylight: "daylight" };
+const AVG: Record<string, string> = { resting_heart_rate: "rhr", heart_rate_variability: "hrv", blood_oxygen_saturation: "spo2", respiratory_rate: "resp", walking_heart_rate_average: "walkhr", vo2_max: "vo2", body_temperature: "temp", weight_body_mass: "weight", body_fat_percentage: "fat" };
+function parseHAE(body: any) {
+  const metrics: any[] = body?.data?.metrics || body?.metrics || [];
+  const days: Record<string, any> = {};
+  const D = (d: string) => (days[d] ||= {});
+  for (const m of metrics.slice(0, 80)) {
+    const name = String(m?.name || ""), unit = String(m?.units || "").toLowerCase();
+    const rows: any[] = Array.isArray(m?.data) ? m.data.slice(0, 5000) : [];
+    if (SUM[name]) {
+      const acc: Record<string, number> = {};
+      for (const r of rows) { const d = dayOf(r.date); if (d) acc[d] = (acc[d] || 0) + n(r.qty); }
+      for (const [d, v] of Object.entries(acc)) {
+        let x = v;
+        if ((name === "active_energy" || name === "basal_energy_burned") && unit === "kj") x = v / 4.184;
+        if (name === "walking_running_distance" && unit === "mi") x = v * 1.609;
+        if (name === "walking_running_distance" && unit === "m") x = v / 1000;
+        D(d)[SUM[name]] = r1(x, name === "walking_running_distance" ? 2 : 0);
+      }
+    } else if (AVG[name]) {
+      const acc: Record<string, number[]> = {};
+      for (const r of rows) { const d = dayOf(r.date); const v = n(r.qty ?? r.Avg); if (d && v) (acc[d] ||= []).push(v); }
+      for (const [d, vs] of Object.entries(acc)) {
+        let x = name === "weight_body_mass" ? vs[vs.length - 1] : vs.reduce((a, b) => a + b, 0) / vs.length;
+        if (name === "weight_body_mass" && unit === "lb") x = x * 0.4536;
+        if ((name === "blood_oxygen_saturation" || name === "body_fat_percentage") && x <= 1) x = x * 100;
+        D(d)[AVG[name]] = r1(x, 1);
+      }
+    } else if (name === "heart_rate") {
+      const acc: Record<string, { mn: number; mx: number; s: number; c: number }> = {};
+      for (const r of rows) {
+        const d = dayOf(r.date); if (!d) continue;
+        const a = (acc[d] ||= { mn: 999, mx: 0, s: 0, c: 0 });
+        const avg = n(r.Avg ?? r.avg ?? r.qty), mn = n(r.Min ?? r.min ?? avg), mx = n(r.Max ?? r.max ?? avg);
+        if (!avg) continue;
+        a.mn = Math.min(a.mn, mn); a.mx = Math.max(a.mx, mx); a.s += avg; a.c++;
+      }
+      for (const [d, a] of Object.entries(acc)) if (a.c) Object.assign(D(d), { hrmin: Math.round(a.mn), hrmax: Math.round(a.mx), hravg: Math.round(a.s / a.c) });
+    } else if (name === "sleep_analysis") {
+      for (const r of rows) {
+        // aggregated rows: hours; sleep that ends in the morning belongs to that morning's date
+        const d = dayOf(r.sleepEnd || r.date); if (!d) continue;
+        const asleep = n(r.totalSleep ?? r.asleep) || (n(r.core) + n(r.deep) + n(r.rem));
+        if (!asleep) continue;
+        const prev = D(d).sleep || 0;
+        if (asleep * 60 < prev) continue; // keep the main sleep of the night
+        Object.assign(D(d), { sleep: Math.round(asleep * 60), deep: Math.round(n(r.deep) * 60), rem: Math.round(n(r.rem) * 60), core: Math.round(n(r.core) * 60), awake: Math.round(n(r.awake) * 60),
+          sleepStart: String(r.sleepStart || r.inBedStart || "").slice(11, 16), sleepEnd: String(r.sleepEnd || r.inBedEnd || "").slice(11, 16) });
+      }
+    }
+  }
+  const wos = (body?.data?.workouts || body?.workouts || []).slice(0, 100).map((w: any) => {
+    const kcal = n(w.activeEnergyBurned?.qty ?? w.activeEnergy?.qty ?? w.activeEnergy ?? w.totalEnergy?.qty);
+    const ku = String(w.activeEnergyBurned?.units ?? w.activeEnergy?.units ?? "kcal").toLowerCase();
+    const start = String(w.start || "").slice(0, 19);
+    const dur = n(w.duration) > 600 * 60 ? n(w.duration) / 60 : n(w.duration); // seconds (v2) or minutes (v1)
+    return { name: String(w.name || "تمرين").slice(0, 60), start, min: Math.round(dur > 300 ? dur / 60 : dur), kcal: Math.round(ku === "kj" ? kcal / 4.184 : kcal),
+      hr: Math.round(n(w.avgHeartRate?.qty ?? w.heartRate?.avg?.qty ?? w.avgHeartRate)), dist: r1(n(w.distance?.qty ?? w.distance), 2) };
+  }).filter((w: any) => /^\d{4}-\d{2}-\d{2}/.test(w.start));
+  return { days, wos };
+}
+// simple format (e.g. from an iOS Shortcut): {date:"YYYY-MM-DD", steps, active, rhr, hravg, hrmin, hrmax, sleep(min), weight, hrv, spo2}
+function parseSimple(body: any) {
+  const days: Record<string, any> = {};
+  for (const e of (Array.isArray(body?.days) ? body.days : [body]).slice(0, 60)) {
+    const d = dayOf(e?.date); if (!d) continue;
+    const o: any = {};
+    for (const k of ["steps", "active", "basal", "dist", "rhr", "hravg", "hrmin", "hrmax", "sleep", "deep", "rem", "weight", "hrv", "spo2"]) if (e[k] != null && n(e[k])) o[k] = r1(n(e[k]), 1);
+    if (Object.keys(o).length) days[d] = o;
+  }
+  return { days, wos: [] };
+}
+async function healthPush(req: Request, token: string) {
+  if (!TOKEN.test(token)) return J(req, { error: "bad_token" }, 400);
+  const raw = await req.text();
+  if (raw.length > 6_000_000) return J(req, { error: "too_big" }, 413);
+  let body: any; try { body = JSON.parse(raw); } catch { return J(req, { error: "bad_json" }, 400); }
+  const { days, wos } = body?.data?.metrics || body?.metrics || body?.data?.workouts ? parseHAE(body) : parseSimple(body);
+  const { data, error } = await sb.rpc("qiwam_health_put", { p_key: await sha(token), p_days: days, p_workouts: wos });
+  if (error) { console.error("health_put", error.message); return J(req, { error: "db" }, 500); }
+  return J(req, { ok: true, days_received: Object.keys(days).length, workouts: wos.length, stored_days: data?.days });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   const ready = !!(Deno.env.get("GEMINI_API_KEY") || Deno.env.get("OPENAI_API_KEY"));
-  if (req.method === "GET") return J(req, { ready, v: 3 });
+  if (req.method === "GET") return J(req, { ready, v: 4 });
   if (req.method !== "POST") return J(req, { error: "method" }, 405);
+  // watch data pushed by Health Auto Export: POST ?op=health&t=<token>  (token may also come in the x-qiwam-token header)
+  const u = new URL(req.url);
+  if (u.searchParams.get("op") === "health") return await healthPush(req, String(u.searchParams.get("t") || req.headers.get("x-qiwam-token") || "").toLowerCase());
   let body: any;
   try { body = await req.json(); } catch { return J(req, { error: "bad_json" }, 400); }
-  if (!ready) return J(req, { error: "not_ready" }, 503);
   const op = String(body?.op || "");
+  if (op === "health_get") {
+    const t = String(body.token || "").toLowerCase();
+    if (!TOKEN.test(t)) return J(req, { error: "bad_token" }, 400);
+    const { data } = await sb.rpc("qiwam_health_get", { p_key: await sha(t) });
+    return J(req, { ok: true, ...(data || { days: {}, workouts: [], updated_at: null, pushes: 0 }) });
+  }
+  if (!ready) return J(req, { error: "not_ready" }, 503);
   if (!["meal", "suggest", "coach"].includes(op)) return J(req, { error: "bad_op" }, 400);
   const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "?").split(",")[0].trim();
   const { data: rl } = await sb.rpc("qiwam_hit", { p_ip: ip, p_op: op });

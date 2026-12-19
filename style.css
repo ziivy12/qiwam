@@ -416,3 +416,24 @@ input[type=number] { -moz-appearance: textfield; }
 /* ===== v4: مسافة بين البطاقات على الجوال (كانت ملتصقة) ===== */
 .grid2, .grid2 > .col { display: flex; flex-direction: column; gap: 16px; }
 @media (min-width: 980px) { .grid2 { display: grid; } }
+
+/* ===== الساعة ===== */
+.wgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wt { background: var(--card2); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.wt svg { width: 22px; height: 22px; }
+.wt b { font-size: 22px; font-weight: 900; line-height: 1.2; }
+.wt span:last-child { font-size: 12px; color: var(--ink2); }
+.wsleep { margin-top: 12px; background: var(--card2); border-radius: 16px; padding: 12px; }
+.sbar { display: flex; height: 12px; border-radius: 9px; overflow: hidden; margin-top: 10px; gap: 2px; }
+.sbar i { display: block; }
+.wh { margin: 18px 0 0; font-size: 16px; }
+.urlbox { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.urlbox code { flex: 1; min-width: 0; direction: ltr; text-align: left; font-size: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+.steps-ios span { min-width: 0; }
+.wk7 { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.wk7 .l { width: 40px; font-size: 12px; color: var(--ink2); flex: none; padding-bottom: 2px; }
+.wk7 .bs { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.wk7 .b2 { height: 58px; gap: 2px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.wk7 .b2 i { width: 100%; max-width: 26px; border-radius: 6px 6px 3px 3px; display: block; }
+.wk7 .b2 em { font-style: normal; font-size: 10px; color: var(--ink2); line-height: 1.3; }
+.wk7 .b2.d { height: auto; font-size: 11px; color: var(--ink2); }

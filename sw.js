@@ -1,6 +1,6 @@
 // «قِوام» — يعمل بدون إنترنت (ما عدا الذكاء الاصطناعي)
-const C = "qiwam-v4";
-const SHELL = ["./", "index.html", "style.css?v=4", "app.js?v=4", "data.js?v=4", "rig.js?v=4", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
+const C = "qiwam-v5";
+const SHELL = ["./", "index.html", "style.css?v=5", "app.js?v=5", "data.js?v=5", "rig.js?v=5", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
   "fonts/thmanyahsans-Regular.woff2", "fonts/thmanyahsans-Medium.woff2", "fonts/thmanyahsans-Bold.woff2", "fonts/thmanyahsans-Black.woff2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
