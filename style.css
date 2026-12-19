@@ -397,3 +397,18 @@ input[type=number] { -moz-appearance: textfield; }
 .steps-ios div { display: flex; align-items: center; gap: 12px; background: var(--card2); border-radius: 16px; padding: 12px 14px; }
 .steps-ios i { font-style: normal; width: 30px; height: 30px; border-radius: 10px; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-weight: 900; flex: none; }
 .steps-ios svg { width: 22px; height: 22px; vertical-align: -5px; color: var(--sky); }
+
+/* ===== v3: بدون تداخل — رأس ثابت في مكانه وشريط سفلي مصمت ===== */
+.top { position: static; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; box-shadow: none; margin: 0 -16px 4px; }
+.top.scrolled { border: 0; box-shadow: none; }
+.nav { padding: 0; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -10px 30px -24px rgba(0, 0, 0, .5); }
+.nav-in { width: min(600px, 100%); margin: 0 auto; background: none !important; box-shadow: none; border-radius: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 4px; }
+.nav a { color: var(--ink3); padding: 7px 0 5px; border-radius: 16px; }
+.nav a.on, :root[data-theme="dark"] .nav a.on { background: var(--tint); color: var(--moss-d); }
+.app { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+.toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
+@media (min-width: 980px) {
+  .nav { inset-block: 0; border-top: 0; border-inline-start: 1px solid var(--line); padding: 18px 12px; box-shadow: none; }
+  .nav-in { padding: 0; flex-direction: column; }
+  .app { padding-bottom: 40px; }
+}
